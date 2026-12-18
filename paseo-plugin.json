@@ -1,0 +1,8 @@
+{
+  "id": "marktext",
+  "name": "MarkText",
+  "description": "Edit Markdown in Paseo's file tab with MarkText's WYSIWYG editor: rendered as you type, local images, auto-save.",
+  "requirements": {
+    "paseo": ">=0.20.0"
+  }
+}
