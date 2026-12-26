@@ -5,7 +5,7 @@
 //   npm run check
 
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync, symlinkSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -65,13 +65,24 @@ const server = serverFactory((name) => {
   if (name === "@getpaseo/plugin") return plugin;
   return nodeRequire(name);
 });
-(server.default ?? server)({ handle: (contract, handler) => handlers.set(contract.name, handler) });
-const call = (name, input) => handlers.get(name)(input, {});
+(server.default ?? server)({ handle: (contract, handler) => handlers.set(contract.name, { contract, handler }) });
+// Calls go through the contract and Paseo's own rule for what crosses the wire, as in the daemon.
+const { assertPluginWireValue } = await import(
+  pathToFileURL(join(root, "node_modules/@getpaseo/protocol/dist/binary-frames/index.js")).href
+);
+const call = async (name, input) => {
+  const { contract, handler } = handlers.get(name);
+  assertPluginWireValue(input, "input");
+  const output = await handler(await contract.input.parseAsync(input), {});
+  assertPluginWireValue(output, "output");
+  return contract.output.parseAsync(output);
+};
 
 const js = await call("marktext.runtime", { part: "js" });
-assert.ok(js.gzip instanceof Uint8Array && js.gzip.length > 100_000);
+assert.ok(js instanceof Uint8Array && js.length > 100_000);
 const { gunzipSync } = await import("node:zlib");
-assert.match(gunzipSync(js.gzip).toString("utf8"), /MarkTextRuntime/);
+assert.match(gunzipSync(js).toString("utf8"), /MarkTextRuntime/);
+assert.ok(gunzipSync(await call("marktext.runtime", { part: "css" })).length > 1000);
 
 const workspace = mkdtempSync(join(tmpdir(), "marktext-ws-"));
 mkdirSync(join(workspace, "docs", "images"), { recursive: true });
@@ -84,21 +95,21 @@ const doc = join(workspace, "docs", "note.md");
 const read = (src) => call("marktext.image.read", { document: doc, root: workspace, src });
 
 assert.equal((await read("file://images/a b.png")).mimeType, "image/png");
-assert.equal((await read("file://images/a%20b.png")).bytes.length, png.length);
+assert.equal((await read("file://images/a%20b.png")).base64, png.toString("base64"));
 await assert.rejects(read(`file://${join(outside, "secret.png")}`), /outside the workspace/);
 await assert.rejects(read("file://link.png"), /outside the workspace/, "a symlink out of the workspace is refused");
 await assert.rejects(read("file://../../etc/passwd"), /not found/);
 
-const saved1 = await call("marktext.image.save", { document: doc, mimeType: "image/png", name: "Screen Shot 1.png", bytes: png });
-const saved2 = await call("marktext.image.save", { document: doc, mimeType: "image/png", name: "Screen Shot 1.png", bytes: png });
+const saved1 = await call("marktext.image.save", { document: doc, mimeType: "image/png", name: "Screen Shot 1.png", base64: png.toString("base64") });
+const saved2 = await call("marktext.image.save", { document: doc, mimeType: "image/png", name: "Screen Shot 1.png", base64: png.toString("base64") });
 assert.equal(saved1.path, "assets/Screen-Shot-1.png");
 assert.equal(saved2.path, "assets/Screen-Shot-1-1.png", "never overwrites");
-assert.ok(existsSync(join(workspace, "docs", "assets", "Screen-Shot-1-1.png")));
-const unnamed = await call("marktext.image.save", { document: doc, mimeType: "image/jpeg", bytes: png });
+assert.deepEqual(readFileSync(join(workspace, "docs", "assets", "Screen-Shot-1-1.png")), png);
+const unnamed = await call("marktext.image.save", { document: doc, mimeType: "image/jpeg", base64: png.toString("base64") });
 assert.match(unnamed.path, /^assets\/note-\d{8}-\d{6}\.jpg$/);
-await assert.rejects(call("marktext.image.save", { document: doc, mimeType: "text/html", bytes: png }), /Unsupported/);
+await assert.rejects(call("marktext.image.save", { document: doc, mimeType: "text/html", base64: png.toString("base64") }), /Unsupported/);
 await assert.rejects(
-  call("marktext.image.save", { document: doc, mimeType: "image/png", name: "../../escape.png", bytes: png }).then((r) => {
+  call("marktext.image.save", { document: doc, mimeType: "image/png", name: "../../escape.png", base64: png.toString("base64") }).then((r) => {
     assert.match(r.path, /^assets\/[^/]+$/);
     throw new Error("Unsupported-free");
   }),

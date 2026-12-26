@@ -15,8 +15,8 @@ export interface RuntimeSource {
 export interface FrameOptions {
   init: FrameInit;
   loadRuntime(): Promise<RuntimeSource>;
-  readImage(src: string): Promise<{ mimeType: string; bytes: Uint8Array }>;
-  saveImage(image: { mimeType: string; name: string; bytes: Uint8Array }): Promise<string>;
+  readImage(src: string): Promise<{ mimeType: string; base64: string }>;
+  saveImage(image: { mimeType: string; name: string; base64: string }): Promise<string>;
   openLink(href: string): void;
   onLoaded(markdown: string): void;
   onChange(markdown: string): void;
@@ -59,12 +59,16 @@ addEventListener("message", function boot(event) {
 parent.postMessage({ type: "loader-ready" }, "*");
 </script></body></html>`;
 
-function toDataUrl(mimeType: string, bytes: Uint8Array): Promise<string> {
+/** Bytes as base64, encoded by the browser (a data: URL without its header). */
+function toBase64(bytes: Uint8Array): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
+    reader.onload = () => {
+      const url = String(reader.result);
+      resolve(url.slice(url.indexOf(",") + 1));
+    };
     reader.onerror = () => reject(reader.error ?? new Error("Could not read the image."));
-    reader.readAsDataURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mimeType }));
+    reader.readAsDataURL(new Blob([bytes as Uint8Array<ArrayBuffer>]));
   });
 }
 
@@ -108,13 +112,15 @@ export function mountFrame(hostElement: unknown, options: FrameOptions): FrameVi
       case "image":
         void answer(
           message.id,
-          options.readImage(message.src).then(({ mimeType, bytes }) => toDataUrl(mimeType, bytes)),
+          options.readImage(message.src).then(({ mimeType, base64 }) => `data:${mimeType};base64,${base64}`),
         );
         return;
       case "save-image":
         void answer(
           message.id,
-          options.saveImage({ mimeType: message.mimeType, name: message.name, bytes: message.bytes }),
+          toBase64(message.bytes).then((base64) =>
+            options.saveImage({ mimeType: message.mimeType, name: message.name, base64 }),
+          ),
         );
         return;
       case "open-link":

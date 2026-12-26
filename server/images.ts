@@ -65,7 +65,7 @@ export async function readImage({ document, root, src }: { document: string; roo
     const stats = await fs.stat(real);
     if (!stats.isFile()) continue;
     if (stats.size > MAX_IMAGE_BYTES) throw new Error(`Image too large to show: ${src}`);
-    return { mimeType, bytes: await fs.readFile(real) };
+    return { mimeType, base64: await fs.readFile(real, "base64") };
   }
   throw new Error(`Image not found: ${src}`);
 }
@@ -89,15 +89,16 @@ export async function saveImage({
   document,
   mimeType,
   name,
-  bytes,
+  base64,
 }: {
   document: string;
   mimeType: string;
   name?: string;
-  bytes: Uint8Array;
+  base64: string;
 }) {
   const extension = SAVE_EXTENSIONS[mimeType.toLowerCase()];
   if (!extension) throw new Error(`Unsupported image type: ${mimeType || "unknown"}`);
+  const bytes = Buffer.from(base64, "base64");
   if (bytes.byteLength > MAX_IMAGE_BYTES) throw new Error("Image too large to save (over 16 MB).");
   const folder = path.join(path.dirname(document), "assets");
   await fs.mkdir(folder, { recursive: true });

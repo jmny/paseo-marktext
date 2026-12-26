@@ -149,7 +149,7 @@ export function EditorPanel({ file, tab, theme, workspaceId }: PluginFilePanelPr
             latest.current.fetchRuntime({ part: "js" }),
             latest.current.fetchRuntime({ part: "css" }),
           ])
-            .then(async ([js, css]) => ({ js: await gunzipText(js.gzip), css: await gunzipText(css.gzip) }))
+            .then(async ([js, css]) => ({ js: await gunzipText(js), css: await gunzipText(css) }))
             .catch((cause: unknown) => {
               runtime = null;
               throw cause;
@@ -168,7 +168,7 @@ export function EditorPanel({ file, tab, theme, workspaceId }: PluginFilePanelPr
               document: latest.current.file.path,
               mimeType: image.mimeType,
               name: image.name,
-              bytes: image.bytes as Uint8Array<ArrayBuffer>,
+              base64: image.base64,
             })
           ).path,
         openLink: (href) => {
